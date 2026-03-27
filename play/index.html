@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Stack It - Play</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #1a1a3e; font-family: -apple-system, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+    #app { width: 100%; height: 100%; position: relative; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .dl-banner { position: fixed; bottom: 0; left: 0; right: 0; z-index: 999; display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(135deg, rgba(26,26,62,0.95), rgba(45,43,85,0.95)); backdrop-filter: blur(12px); border-top: 1px solid rgba(167,139,250,0.15); font-family: -apple-system, sans-serif; }
+    .dl-banner.visible { display: flex; }
+    .dl-banner-text { flex: 1; } .dl-banner-title { font-size: 14px; font-weight: 700; color: #fff; } .dl-banner-sub { font-size: 11px; color: rgba(255,255,255,0.5); }
+    .dl-banner-btn { flex-shrink: 0; padding: 8px 18px; font-size: 13px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #a78bfa, #f472b6); border: none; border-radius: 10px; cursor: pointer; text-decoration: none; }
+    .dl-banner-close { flex-shrink: 0; background: none; border: none; color: rgba(255,255,255,0.4); font-size: 18px; cursor: pointer; padding: 4px 8px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div class="dl-banner" id="dl-banner">
+    <div class="dl-banner-text"><div class="dl-banner-title">Stack It</div><div class="dl-banner-sub">Haptics, offline play & more on the app</div></div>
+    <a href="#" class="dl-banner-btn">GET</a>
+    <button class="dl-banner-close" id="dl-banner-close">&times;</button>
+  </div>
+  <script>(function(){var n=window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform();if(!n){setTimeout(function(){document.getElementById('dl-banner').classList.add('visible')},30000);document.getElementById('dl-banner-close').addEventListener('click',function(){document.getElementById('dl-banner').classList.remove('visible')})}})()</script>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

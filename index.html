@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stack It - The Most Satisfying Balance Game</title>
+  <meta name="description" content="Drop, stack, and balance in this oddly satisfying physics tower game. How high can you go?" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: linear-gradient(180deg, #1a1a3e 0%, #2d2b55 100%);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.6; overflow-x: hidden;
+    }
+    .hero {
+      min-height: 100vh; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; padding: 80px 24px;
+    }
+    .hero h1 { font-size: clamp(40px, 8vw, 72px); font-weight: 900; letter-spacing: -2px; line-height: 1.1; margin-bottom: 16px; }
+    .hero h1 .accent {
+      background: linear-gradient(135deg, #a78bfa, #f472b6);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    .hero p { font-size: clamp(16px, 2.5vw, 20px); color: rgba(255,255,255,0.6); max-width: 520px; margin-bottom: 40px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 14px 32px;
+      border-radius: 14px; font-size: 16px; font-weight: 700; text-decoration: none;
+      cursor: pointer; border: none;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #a78bfa, #f472b6); color: #fff;
+      box-shadow: 0 8px 32px rgba(167,139,250,0.4);
+    }
+    .footer { padding: 40px 24px; text-align: center; border-top: 1px solid rgba(255,255,255,0.06); }
+    .footer-copy { color: rgba(255,255,255,0.25); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <script>
+    if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+      window.location.replace('/play/');
+    }
+  </script>
+  <section class="hero">
+    <h1>Drop. <span class="accent">Stack.</span> Balance.</h1>
+    <p>The most satisfying physics stacking game. Precision drops, wobble suspense, and towering stacks. How high can you go?</p>
+    <a href="/play/" class="btn btn-primary">Play Now</a>
+  </section>
+  <footer class="footer">
+    <p class="footer-copy">&copy; 2026 Athlete Domains LLC. All rights reserved.</p>
+  </footer>
+</body>
+</html>
