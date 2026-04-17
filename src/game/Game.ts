@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from './config';
 import { Store, createInitialState } from './state';
 import { createRenderer } from '../render/renderer';
-import { createScene } from '../render/scene';
+import { createScene, applyTheme } from '../render/scene';
 import { createCamera } from '../render/camera';
 import { setupLighting, SceneLights } from '../render/lighting';
 import { StackBlockManager } from '../render/objects/stackBlock';
@@ -28,6 +28,7 @@ import { LoginRewardUI } from '../ui/login-reward';
 import { GoalsPanel } from '../ui/goals-panel';
 import { SettingsUI } from '../ui/settings';
 import { getBlockSet } from '../content/blocksets';
+import { getTheme } from '../content/themes';
 
 export class Game {
   private store: Store;
@@ -64,6 +65,7 @@ export class Game {
   private lastBestHeight = 0;
   private streakIdleTimer = 0;
   private readonly streakTimeoutSec = 6;
+  private hapticOffset = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -85,18 +87,24 @@ export class Game {
     this.scene = createScene();
     this.camera = createCamera(container);
     this.lights = setupLighting(this.scene);
+    applyTheme(this.scene, getTheme(this.store.state.selectedTheme));
 
     // 3D
     const blockSet = getBlockSet(this.store.state.selectedBlockSet);
     this.blockManager = new StackBlockManager(this.scene, blockSet);
     this.particleSystem = new ParticleSystem(this.scene);
+    this.particleSystem.setFxProfiles(blockSet.perfectFx, blockSet.collapseFx);
+    this.particleSystem.setFeelProfile(blockSet.feel);
 
     // Audio & systems
     this.audioManager = new AudioManager(this.store);
+    this.audioManager.setAudioProfile(blockSet.audioProfile);
     this.hapticsSystem = new HapticsSystem();
     this.adManager = new AdManager(this.store);
     this.adManager.init().catch(() => {});
     this.timeScaleSystem = new TimeScaleSystem();
+    this.timeScaleSystem.setFeelProfile(blockSet.feel);
+    this.hapticOffset = blockSet.feel.hapticOffset;
 
     // Retention
     this.loginRewardSystem = new LoginRewardSystem();
@@ -111,6 +119,7 @@ export class Game {
 
     // UI
     this.overlays = new Overlays(container);
+    this.overlays.setFeelProfile(blockSet.feel);
     this.shop = new Shop(container, this.store);
     this.hud = new HUD(container, this.store, () => this.toggleShop(), () => this.toggleMute(), () => this.onBoost(), () => this.toggleSettings());
     this.loginRewardUI = new LoginRewardUI(container, this.store, this.loginRewardSystem, this.audioManager);
@@ -121,9 +130,32 @@ export class Game {
     this.settingsUI = new SettingsUI(container, this.store, this.analytics, (v) => this.hapticsSystem.setEnabled(v));
     this.updateGoals();
 
+    // Track selected block set and theme to sync on change
+    let lastSelectedBlockSet = this.store.state.selectedBlockSet;
+    let lastSelectedTheme = this.store.state.selectedTheme;
+
     // State reactions
     this.store.subscribe(() => {
-      const { coins, combo, streak, bestHeight, jackpotActive, jackpotMultiplier, currentHeight } = this.store.state;
+      const { coins, combo, streak, bestHeight, jackpotActive, jackpotMultiplier, currentHeight, selectedBlockSet, selectedTheme } = this.store.state;
+
+      // Sync theme when player equips a new one
+      if (selectedTheme !== lastSelectedTheme) {
+        lastSelectedTheme = selectedTheme;
+        applyTheme(this.scene, getTheme(selectedTheme));
+      }
+
+      // Sync block set when player equips a new one
+      if (selectedBlockSet !== lastSelectedBlockSet) {
+        lastSelectedBlockSet = selectedBlockSet;
+        const newSet = getBlockSet(selectedBlockSet);
+        this.blockManager.setBlockSet(newSet);
+        this.audioManager.setAudioProfile(newSet.audioProfile);
+        this.particleSystem.setFxProfiles(newSet.perfectFx, newSet.collapseFx);
+        this.particleSystem.setFeelProfile(newSet.feel);
+        this.overlays.setFeelProfile(newSet.feel);
+        this.timeScaleSystem.setFeelProfile(newSet.feel);
+        this.hapticOffset = newSet.feel.hapticOffset;
+      }
 
       if (coins > this.prevCoins) {
         this.streakIdleTimer = 0;
@@ -191,6 +223,8 @@ export class Game {
   }
 
   private lastQuality = 'good';
+  private wasDanger = false;
+  private dangerOverlay: HTMLDivElement | null = null;
 
   private onTap(): void {
     this.audioManager.unlock();
@@ -203,25 +237,39 @@ export class Game {
     this.lastQuality = result.quality;
     this.overlays.showQualityLabel(result.quality);
 
-    if (result.quality === 'perfect') this.hapticsSystem.impact(0.8);
+    // Haptic feedback scales with quality + theme feel
+    const ho = this.hapticOffset;
+    if (result.quality === 'perfect') this.hapticsSystem.impact(Math.min(1, 0.8 + ho));
     else if (result.quality === 'dangerous') this.hapticsSystem.notifyError();
-    else this.hapticsSystem.impact(0.4);
+    else if (result.quality === 'off-center') this.hapticsSystem.impact(Math.min(1, 0.6 + ho));
+    else this.hapticsSystem.impact(Math.max(0, 0.4 + ho));
 
-    this.timeScaleSystem.triggerSlowmo();
+    // Only slow-mo on good placements — bad placements should feel immediate
+    if (result.quality === 'perfect' || result.quality === 'great') {
+      this.timeScaleSystem.triggerSlowmo();
+    }
+
     this.adManager.onDrop();
 
-    // Check collapse after a brief delay (let wobble settle)
+    // Near-fail window: wait for wobble to play out, then check
+    // Longer delay gives the "oh no" moment before collapse or recovery
+    const checkDelay = result.quality === 'dangerous' ? 600 : 400;
+
     setTimeout(() => {
       if (this.stackSystem.checkCollapse()) {
         this.hapticsSystem.notifyError();
+        this.overlays.screenShake(this.container, CONFIG.screenShakeIntensity * 3);
         this.overlays.showGameOver(this.store.state.currentHeight, this.store.state.bestHeight, () => {
           this.stackSystem.restart();
+          this.clearDangerOverlay();
+        }, () => {
+          this.toggleShop();
         });
         if (this.adManager.shouldShowInterstitial()) this.adManager.showInterstitial();
       } else {
         this.stackSystem.spawnNext();
       }
-    }, 400);
+    }, checkDelay);
   }
 
   // Camera follows stack height
@@ -229,9 +277,13 @@ export class Game {
 
   private updateCamera(dt: number): void {
     const stackTop = this.blockManager.getTopY();
-    this.cameraTargetY = CONFIG.cameraPosition[1] + Math.max(0, stackTop - 3);
+    // Camera follows so both the stack top AND the swinging preview stay visible
+    // Preview sits at stackTop + previewHeight, camera needs to see above that
+    const targetFocusY = stackTop + CONFIG.previewHeight * 0.5;
+    this.cameraTargetY = CONFIG.cameraPosition[1] + Math.max(0, targetFocusY - 2);
     this.camera.position.y += (this.cameraTargetY - this.camera.position.y) * CONFIG.cameraFollowSpeed * dt;
-    this.camera.lookAt(0, this.camera.position.y - 2, 0);
+    // Look at a point between the stack top and the preview
+    this.camera.lookAt(0, stackTop + CONFIG.previewHeight * 0.3, 0);
   }
 
   private triggerZoomPunch(): void {
@@ -272,7 +324,41 @@ export class Game {
     this.adManager.showRewarded('boost_2x_main').then(ok => { if (ok) { this.retentionChallengeSystem.recordAdWatch(); this.updateGoals(); this.audioManager.playBoostActivate(); } });
   }
 
-  private showCombo(_combo: number): void { /* handled by overlays */ }
+  private clearDangerOverlay(): void {
+    if (this.dangerOverlay) {
+      this.dangerOverlay.remove();
+      this.dangerOverlay = null;
+    }
+    this.wasDanger = false;
+  }
+
+  private updateDangerState(): void {
+    const inDanger = this.stackSystem.isInDanger() && !this.store.state.gameOver;
+
+    if (inDanger && !this.wasDanger) {
+      // Entering danger — show red vignette overlay
+      this.wasDanger = true;
+      if (!this.dangerOverlay) {
+        this.dangerOverlay = document.createElement('div');
+        Object.assign(this.dangerOverlay.style, {
+          position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '8',
+          background: 'radial-gradient(ellipse at center, transparent 50%, rgba(255,50,50,0.15) 100%)',
+          transition: 'opacity 0.3s', opacity: '0',
+        });
+        this.container.appendChild(this.dangerOverlay);
+      }
+      this.dangerOverlay.style.opacity = '1';
+
+      // Subtle camera micro-shake while in danger
+      this.overlays.screenShake(this.container, 0.5);
+    } else if (!inDanger && this.wasDanger) {
+      // Exiting danger — recovery!
+      this.wasDanger = false;
+      if (this.dangerOverlay) {
+        this.dangerOverlay.style.opacity = '0';
+      }
+    }
+  }
 
   private animate(): void {
     requestAnimationFrame(() => this.animate());
@@ -292,6 +378,7 @@ export class Game {
     this.blockManager.update(dt);
     this.particleSystem.update(dt);
     this.updateCamera(dt);
+    this.updateDangerState();
 
     this.renderer.render(this.scene, this.camera);
   }

@@ -1,8 +1,20 @@
 import { CONFIG } from '../game/config';
+import type { FeelProfile } from '../content/blocksets';
+
+const DEFAULT_FEEL: FeelProfile = {
+  shakeMul: 1, hitStopMul: 1, flashMul: 1,
+  wobbleRotMul: 1, wobbleDisplaceMul: 1,
+  particleSpeedMul: 1, particleCountMul: 1,
+  hapticOffset: 0, slowmoMul: 1,
+};
 
 export class Overlays {
   private container: HTMLElement;
+  private feel: FeelProfile = DEFAULT_FEEL;
+
   constructor(container: HTMLElement) { this.container = container; }
+
+  setFeelProfile(feel: FeelProfile): void { this.feel = feel; }
 
   showCoinPopup(amount: number): void {
     const el = document.createElement('div');
@@ -71,9 +83,10 @@ export class Overlays {
 
   showImpactFlash(color?: string): void {
     const el = document.createElement('div');
+    const opacity = CONFIG.impactFlashOpacity * this.feel.flashMul;
     Object.assign(el.style, {
       position: 'absolute', inset: '0', background: color ?? 'rgba(255,255,255,0.15)',
-      pointerEvents: 'none', zIndex: '45', opacity: String(CONFIG.impactFlashOpacity),
+      pointerEvents: 'none', zIndex: '45', opacity: String(opacity),
       transition: `opacity ${CONFIG.impactFlashDuration}ms`,
     });
     this.container.appendChild(el);
@@ -82,7 +95,7 @@ export class Overlays {
   }
 
   screenShake(container: HTMLElement, intensity?: number): void {
-    const str = intensity ?? CONFIG.screenShakeIntensity;
+    const str = (intensity ?? CONFIG.screenShakeIntensity) * this.feel.shakeMul;
     const dur = CONFIG.screenShakeDuration;
     const start = performance.now();
     const shake = (now: number) => {
@@ -124,7 +137,7 @@ export class Overlays {
     setTimeout(() => el.remove(), 800);
   }
 
-  showGameOver(height: number, best: number, onRestart: () => void): void {
+  showGameOver(height: number, best: number, onRestart: () => void, onShop: () => void): void {
     const overlay = document.createElement('div');
     Object.assign(overlay.style, {
       position: 'absolute', inset: '0', background: 'rgba(26,26,62,0.9)',
@@ -138,19 +151,39 @@ export class Overlays {
       <div style="font-size:16px;color:rgba(255,255,255,0.5);margin-bottom:32px">Best: ${best}</div>
     `;
 
-    const btn = document.createElement('button');
-    Object.assign(btn.style, {
+    const btnRow = document.createElement('div');
+    Object.assign(btnRow.style, { display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' });
+
+    const restartBtn = document.createElement('button');
+    Object.assign(restartBtn.style, {
       background: 'linear-gradient(135deg, #a78bfa, #f472b6)', border: 'none',
       borderRadius: '14px', padding: '14px 32px', fontSize: '18px', fontWeight: '800',
       color: '#fff', cursor: 'pointer', pointerEvents: 'auto',
     });
-    btn.textContent = 'Try Again';
-    btn.addEventListener('pointerdown', (e) => {
+    restartBtn.textContent = 'Try Again';
+    restartBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       overlay.remove();
       onRestart();
     });
-    overlay.appendChild(btn);
+    btnRow.appendChild(restartBtn);
+
+    const shopBtn = document.createElement('button');
+    Object.assign(shopBtn.style, {
+      background: 'rgba(255,255,255,0.1)', border: '2px solid rgba(255,255,255,0.2)',
+      borderRadius: '14px', padding: '14px 32px', fontSize: '18px', fontWeight: '800',
+      color: '#fff', cursor: 'pointer', pointerEvents: 'auto',
+    });
+    shopBtn.textContent = 'Shop';
+    shopBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      overlay.remove();
+      onRestart();
+      onShop();
+    });
+    btnRow.appendChild(shopBtn);
+
+    overlay.appendChild(btnRow);
     this.container.appendChild(overlay);
   }
 }

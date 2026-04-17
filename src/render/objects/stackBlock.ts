@@ -1,63 +1,131 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../game/config';
 import type { BlockSetConfig } from '../../content/blocksets';
+import { loadModel, scaleModelToFit, setModelOpacity, disposeModel } from '../ModelLoader';
 
 export interface StackedBlock {
-  mesh: THREE.Mesh;
+  obj: THREE.Object3D;
   wobble: number;
   wobbleVelocity: number;
   settled: boolean;
   y: number;
+  placedX: number;
+  instability: number;
 }
 
 export class StackBlockManager {
   private scene: THREE.Scene;
   private stack: StackedBlock[] = [];
-  private preview: THREE.Mesh | null = null;
+  private preview: THREE.Object3D | null = null;
+  private previewIsModel = false;
   private previewTime = 0;
   private blockSet: BlockSetConfig;
+  private stabilityMul = 1.0;
+  private inDanger = false;
 
   constructor(scene: THREE.Scene, blockSet: BlockSetConfig) {
     this.scene = scene;
     this.blockSet = blockSet;
   }
 
-  setBlockSet(blockSet: BlockSetConfig): void {
-    this.blockSet = blockSet;
-  }
-
-  getStackHeight(): number {
-    return this.stack.length;
-  }
+  setBlockSet(blockSet: BlockSetConfig): void { this.blockSet = blockSet; }
+  setStabilityMul(mul: number): void { this.stabilityMul = mul; }
+  getStackHeight(): number { return this.stack.length; }
+  isInDanger(): boolean { return this.inDanger; }
 
   getTopY(): number {
     if (this.stack.length === 0) return 0;
     return this.stack[this.stack.length - 1].y + CONFIG.blockHeight;
   }
 
-  createPreview(): void {
-    if (this.preview) {
-      this.scene.remove(this.preview);
-      this.preview.geometry.dispose();
-      (this.preview.material as THREE.Material).dispose();
+  getMaxInstability(): number {
+    let max = 0;
+    for (const block of this.stack) {
+      max = Math.max(max, Math.abs(block.wobble), block.instability);
     }
+    return max;
+  }
 
-    const geo = new THREE.BoxGeometry(CONFIG.blockWidth, CONFIG.blockHeight, CONFIG.blockDepth);
+  private getBlockWidth(): number {
+    const height = this.stack.length;
+    if (height < CONFIG.blockWidthShrinkStart) return CONFIG.blockBaseWidth;
+    const shrinkSteps = height - CONFIG.blockWidthShrinkStart;
+    const scale = Math.max(CONFIG.blockWidthMinScale, 1 - shrinkSteps * CONFIG.blockWidthShrinkRate);
+    return CONFIG.blockBaseWidth * scale;
+  }
+
+  private getSwingSpeed(): number {
+    const height = this.stack.length;
+    return Math.min(
+      CONFIG.swingBaseSpeed + height * CONFIG.swingSpeedIncrement,
+      CONFIG.swingSpeedCap,
+    );
+  }
+
+  private getSwingAmplitude(): number {
+    const height = this.stack.length;
+    return Math.min(
+      CONFIG.swingBaseAmplitude + height * CONFIG.swingAmplitudeIncrement,
+      CONFIG.swingAmplitudeCap,
+    );
+  }
+
+  // --- Block creation ---
+
+  private createBoxBlock(width: number, opacity: number): THREE.Mesh {
+    const geo = new THREE.BoxGeometry(width, CONFIG.blockHeight, CONFIG.blockDepth);
     const mat = new THREE.MeshStandardMaterial({
       color: this.blockSet.color,
       roughness: this.blockSet.roughness,
       metalness: this.blockSet.metalness,
-      transparent: true,
-      opacity: 0.7,
+      transparent: opacity < 1,
+      opacity,
     });
-    this.preview = new THREE.Mesh(geo, mat);
-    this.preview.position.set(0, this.getTopY() + CONFIG.previewHeight, 0);
-    this.previewTime = 0;
-    this.scene.add(this.preview);
+    return new THREE.Mesh(geo, mat);
   }
 
-  getPreviewX(): number {
-    return this.preview?.position.x ?? 0;
+  private async createModelBlock(width: number, opacity: number): Promise<THREE.Group> {
+    const model = await loadModel(this.blockSet.modelPath!);
+    scaleModelToFit(model.scene, model.size, width, CONFIG.blockHeight, CONFIG.blockDepth);
+    setModelOpacity(model.scene, opacity);
+    return model.scene;
+  }
+
+  // --- Preview ---
+
+  createPreview(): void {
+    this.removePreview();
+
+    const width = this.getBlockWidth();
+
+    if (this.blockSet.modelPath) {
+      // Async model load — show a fallback box while loading
+      const fallback = this.createBoxBlock(width, 0.7);
+      fallback.position.set(0, this.getTopY() + CONFIG.previewHeight, 0);
+      this.preview = fallback;
+      this.previewIsModel = false;
+      this.previewTime = Math.random() * Math.PI * 2;
+      this.scene.add(fallback);
+
+      this.createModelBlock(width, 0.7).then((group) => {
+        // Only swap if the fallback is still the active preview
+        if (this.preview !== fallback) return;
+        group.position.copy(fallback.position);
+        this.scene.remove(fallback);
+        fallback.geometry.dispose();
+        (fallback.material as THREE.Material).dispose();
+        this.preview = group;
+        this.previewIsModel = true;
+        this.scene.add(group);
+      });
+    } else {
+      const box = this.createBoxBlock(width, 0.7);
+      box.position.set(0, this.getTopY() + CONFIG.previewHeight, 0);
+      this.preview = box;
+      this.previewIsModel = false;
+      this.previewTime = Math.random() * Math.PI * 2;
+      this.scene.add(box);
+    }
   }
 
   dropPreview(): { offsetX: number; block: StackedBlock } | null {
@@ -66,29 +134,39 @@ export class StackBlockManager {
     const x = this.preview.position.x;
     const targetY = this.getTopY();
 
-    // Make it solid
-    (this.preview.material as THREE.MeshStandardMaterial).opacity = 1;
+    // Make solid and place
+    if (this.previewIsModel) {
+      setModelOpacity(this.preview as THREE.Group, 1);
+    } else {
+      ((this.preview as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = 1;
+      ((this.preview as THREE.Mesh).material as THREE.MeshStandardMaterial).transparent = false;
+    }
     this.preview.position.y = targetY + CONFIG.blockHeight / 2;
     this.preview.position.x = x;
 
     const block: StackedBlock = {
-      mesh: this.preview,
+      obj: this.preview,
       wobble: 0,
       wobbleVelocity: 0,
       settled: false,
       y: targetY,
+      placedX: x,
+      instability: 0,
     };
 
-    // Calculate offset from center for quality
     const offsetX = Math.abs(x);
 
-    // Apply initial wobble based on placement
-    block.wobbleVelocity = offsetX * 2;
+    // Initial wobble proportional to offset
+    block.wobbleVelocity = offsetX * 2.5;
+    block.instability = offsetX * 0.6;
 
-    // Also wobble blocks below
-    if (this.stack.length > 0) {
-      const below = this.stack[this.stack.length - 1];
-      below.wobbleVelocity += offsetX * 0.8;
+    // Propagate wobble down the stack — cascading instability
+    const propagation = CONFIG.wobblePropagation;
+    for (let i = 0; i < propagation.length && i < this.stack.length; i++) {
+      const below = this.stack[this.stack.length - 1 - i];
+      const factor = propagation[i] * offsetX;
+      below.wobbleVelocity += factor * 1.5;
+      below.instability += factor * 0.3;
       below.settled = false;
     }
 
@@ -98,9 +176,16 @@ export class StackBlockManager {
     return { offsetX, block };
   }
 
+  applyStabilize(amount: number): void {
+    for (const block of this.stack) {
+      block.instability = Math.max(0, block.instability - amount);
+    }
+  }
+
   isCollapsed(): boolean {
     for (const block of this.stack) {
       if (Math.abs(block.wobble) > CONFIG.collapseThreshold) return true;
+      if (block.instability > CONFIG.collapseThreshold) return true;
     }
     return false;
   }
@@ -108,53 +193,85 @@ export class StackBlockManager {
   update(dt: number): void {
     // Animate preview swing
     if (this.preview) {
-      this.previewTime += dt * CONFIG.swingSpeed;
-      this.preview.position.x = Math.sin(this.previewTime) * CONFIG.swingAmplitude;
+      this.previewTime += dt * this.getSwingSpeed();
+      this.preview.position.x = Math.sin(this.previewTime) * this.getSwingAmplitude();
+      this.preview.position.y = this.getTopY() + CONFIG.previewHeight;
     }
 
-    // Wobble physics for stacked blocks
-    const stabilityMul = 1.0; // Can be upgraded
+    this.inDanger = false;
+
+    // Wobble physics
     for (const block of this.stack) {
       if (block.settled) continue;
 
       block.wobble += block.wobbleVelocity * dt;
       block.wobbleVelocity *= CONFIG.wobbleDecay;
 
-      // Spring back toward center
-      block.wobbleVelocity -= block.wobble * 3 * dt * stabilityMul;
+      const springForce = CONFIG.wobbleSpringStrength * this.stabilityMul;
+      block.wobbleVelocity -= block.wobble * springForce * dt;
 
-      // Apply visual rotation
-      block.mesh.rotation.z = block.wobble * 0.3;
-      block.mesh.position.x = block.wobble * 0.5;
+      block.instability *= 1 - (0.3 * this.stabilityMul * dt);
 
-      // Settle when wobble is tiny
-      if (Math.abs(block.wobble) < 0.005 && Math.abs(block.wobbleVelocity) < 0.01) {
+      if (Math.abs(block.wobble) > CONFIG.dangerThreshold || block.instability > CONFIG.dangerThreshold) {
+        this.inDanger = true;
+      }
+
+      // Visual: rotation from wobble + preserve overhang position
+      // Feel profile modulates visual wobble without changing physics
+      const rotFactor = CONFIG.wobbleRotationFactor * this.blockSet.feel.wobbleRotMul;
+      const dispFactor = CONFIG.wobbleDisplacementFactor * this.blockSet.feel.wobbleDisplaceMul;
+      block.obj.rotation.z = block.wobble * rotFactor;
+      block.obj.position.x = block.placedX + block.wobble * dispFactor;
+
+      // Settle check
+      if (
+        Math.abs(block.wobble) < CONFIG.wobbleSettleThreshold &&
+        Math.abs(block.wobbleVelocity) < CONFIG.wobbleSettleVelocityThreshold &&
+        block.instability < CONFIG.wobbleSettleThreshold
+      ) {
         block.wobble = 0;
         block.wobbleVelocity = 0;
         block.settled = true;
-        block.mesh.rotation.z = 0;
+        block.obj.rotation.z = 0;
+        block.obj.position.x = block.placedX;
+      }
+    }
+  }
+
+  private removePreview(): void {
+    if (!this.preview) return;
+    this.scene.remove(this.preview);
+    this.disposeObject(this.preview);
+    this.preview = null;
+  }
+
+  private disposeObject(obj: THREE.Object3D): void {
+    if (obj instanceof THREE.Group) {
+      disposeModel(obj);
+    } else if (obj instanceof THREE.Mesh) {
+      obj.geometry?.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach(m => m.dispose());
+        } else {
+          (obj.material as THREE.Material).dispose();
+        }
       }
     }
   }
 
   reset(): void {
     for (const block of this.stack) {
-      this.scene.remove(block.mesh);
-      block.mesh.geometry.dispose();
-      (block.mesh.material as THREE.Material).dispose();
+      this.scene.remove(block.obj);
+      this.disposeObject(block.obj);
     }
     this.stack = [];
-    if (this.preview) {
-      this.scene.remove(this.preview);
-      this.preview.geometry.dispose();
-      (this.preview.material as THREE.Material).dispose();
-      this.preview = null;
-    }
+    this.removePreview();
   }
 
   collapseAll(): void {
     for (const block of this.stack) {
-      block.wobbleVelocity = (Math.random() - 0.5) * 5;
+      block.wobbleVelocity = (Math.random() - 0.5) * 8;
       block.settled = false;
     }
   }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../game/config';
 import type { PlacementQuality } from '../game/state';
+import type { FxProfile, FeelProfile } from '../content/blocksets';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -19,15 +20,56 @@ const QUALITY_COLORS: Record<string, number> = {
   dangerous: 0xef4444,
 };
 
+// FX profile color tints for PERFECT effects
+const FX_COLORS: Record<FxProfile, number> = {
+  minimal: 0xffd700,
+  dust: 0xc9a06e,
+  sparkle: 0xff88bb,
+  chips: 0x889988,
+  shimmer: 0x88ccff,
+  glow: 0x00ff88,
+  flash: 0xeeeeff,
+  pop: 0xffee00,
+};
+
+// FX profile particle counts for PERFECT
+const FX_COUNTS: Record<FxProfile, number> = {
+  minimal: 6,
+  dust: 10,
+  sparkle: 14,
+  chips: 8,
+  shimmer: 12,
+  glow: 10,
+  flash: 8,
+  pop: 16,
+};
+
 export class ParticleSystem {
   private scene: THREE.Scene;
   private particles: Particle[] = [];
+  private perfectFx: FxProfile = 'minimal';
+  private collapseFx: FxProfile = 'minimal';
+  private speedMul = 1.0;
+  private countMul = 1.0;
 
   constructor(scene: THREE.Scene) { this.scene = scene; }
 
+  setFxProfiles(perfectFx: FxProfile, collapseFx: FxProfile): void {
+    this.perfectFx = perfectFx;
+    this.collapseFx = collapseFx;
+  }
+
+  setFeelProfile(feel: FeelProfile): void {
+    this.speedMul = feel.particleSpeedMul;
+    this.countMul = feel.particleCountMul;
+  }
+
   emitPlacement(position: THREE.Vector3, quality: PlacementQuality): void {
-    const color = QUALITY_COLORS[quality] ?? 0xffffff;
-    const count = quality === 'perfect' ? 12 : quality === 'great' ? 8 : 5;
+    const isPerfect = quality === 'perfect';
+    const color = isPerfect ? FX_COLORS[this.perfectFx] : (QUALITY_COLORS[quality] ?? 0xffffff);
+    const rawCount = isPerfect ? FX_COUNTS[this.perfectFx] : quality === 'great' ? 8 : 5;
+    const count = Math.round(rawCount * this.countMul);
+
     for (let i = 0; i < count; i++) {
       const size = 0.03 + Math.random() * 0.05;
       const geo = new THREE.BoxGeometry(size, size, size);
@@ -36,8 +78,8 @@ export class ParticleSystem {
       mesh.position.copy(position);
       mesh.scale.setScalar(0.01);
       const theta = Math.random() * Math.PI * 2;
-      const speed = CONFIG.particleSpread * (0.3 + Math.random() * 0.7);
-      const velocity = new THREE.Vector3(Math.cos(theta) * speed, 1 + Math.random() * 1.5, Math.sin(theta) * speed);
+      const speed = CONFIG.particleSpread * (0.3 + Math.random() * 0.7) * this.speedMul;
+      const velocity = new THREE.Vector3(Math.cos(theta) * speed, (1 + Math.random() * 1.5) * this.speedMul, Math.sin(theta) * speed);
       this.scene.add(mesh);
       this.particles.push({ mesh, velocity, age: 0, lifetime: CONFIG.particleLifetime, baseScale: 1 });
     }
@@ -87,6 +129,25 @@ export class ParticleSystem {
       const velocity = new THREE.Vector3(Math.cos(theta) * speed * 0.6, 2 + Math.random() * 3, Math.sin(theta) * speed * 0.6);
       this.scene.add(mesh);
       this.particles.push({ mesh, velocity, age: 0, lifetime: 0.8, baseScale: 1.3 });
+    }
+  }
+
+  emitCollapseBurst(position: THREE.Vector3): void {
+    const color = FX_COLORS[this.collapseFx];
+    const rawCount = FX_COUNTS[this.collapseFx];
+    const count = Math.round(rawCount * this.countMul);
+    for (let i = 0; i < count; i++) {
+      const size = 0.04 + Math.random() * 0.06;
+      const geo = new THREE.BoxGeometry(size, size, size);
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(position);
+      mesh.scale.setScalar(0.01);
+      const theta = Math.random() * Math.PI * 2;
+      const speed = (1.5 + Math.random() * 2) * this.speedMul;
+      const velocity = new THREE.Vector3(Math.cos(theta) * speed, (0.5 + Math.random() * 2) * this.speedMul, Math.sin(theta) * speed);
+      this.scene.add(mesh);
+      this.particles.push({ mesh, velocity, age: 0, lifetime: 0.7, baseScale: 1 });
     }
   }
 

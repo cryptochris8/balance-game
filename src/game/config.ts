@@ -4,41 +4,84 @@ export const CONFIG = {
   perfectPlacementBonus: 15,
   heightMilestoneBonus: 50,
   heightMilestoneInterval: 5,
-  comboStep: 3,
-  comboMultiplierIncrement: 0.15,
+  comboStep: 1,
+  comboMultiplierIncrement: 0.05,
 
-  // Gameplay
-  dropSpeed: 4,
-  swingSpeed: 2.5,
-  swingAmplitude: 2.0,
+  // === GAMEPLAY — TUNED FOR TENSION ===
+
+  // Swing — speed escalates with height, amplitude stays controlled
+  swingBaseSpeed: 1.0,
+  swingSpeedIncrement: 0.06,
+  swingSpeedCap: 2.0,
+  swingBaseAmplitude: 1.0,
+  swingAmplitudeIncrement: 0.015,
+  swingAmplitudeCap: 1.25,
+
+  // Wobble — persistent, cumulative, propagating
   wobbleDecay: 0.92,
-  wobbleThreshold: 0.15,
-  collapseThreshold: 0.45,
-  blockHeight: 0.3,
-  blockWidth: 0.8,
+  wobbleSpringStrength: 2.5,
+  wobbleSettleThreshold: 0.008,
+  wobbleSettleVelocityThreshold: 0.015,
+
+  // Wobble propagation — cascading instability
+  wobblePropagation: [1.0, 0.6, 0.35, 0.2, 0.1] as number[],
+
+  // Collapse — failure possible at height 5-8 with sloppy play
+  collapseThreshold: 0.38,
+  dangerThreshold: 0.25,
+  severeDangerThreshold: 0.32,
+
+  // Placement stabilization — rewards precision
+  perfectStabilizeAmount: 0.08,
+  greatStabilizeAmount: 0.04,
+
+  // Wobble visual factors — reduced for taller cubic blocks
+  wobbleRotationFactor: 0.15,
+  wobbleDisplacementFactor: 0.3,
+
+  // Block sizing — cubic blocks, shrinks with height
+  blockHeight: 0.8,
+  blockBaseWidth: 0.8,
   blockDepth: 0.8,
+  blockWidthShrinkStart: 6,
+  blockWidthShrinkRate: 0.008,
+  blockWidthMinScale: 0.85,
+
   spawnDelay: 0.3,
-  previewHeight: 3.0,
+  previewHeight: 4.0,
 
   // Placement quality thresholds (offset from center, 0 = perfect)
-  perfectThreshold: 0.08,
-  greatThreshold: 0.2,
-  goodThreshold: 0.35,
-  offCenterThreshold: 0.5,
+  perfectThreshold: 0.06,
+  greatThreshold: 0.14,
+  goodThreshold: 0.24,
+  offCenterThreshold: 0.38,
 
-  // Rendering
-  cameraFov: 60,
-  cameraPosition: [0, 4, 7] as [number, number, number],
-  cameraLookAt: [0, 2, 0] as [number, number, number],
-  cameraFollowSpeed: 2.0,
+  // Quality reward multipliers
+  qualityRewardMultipliers: {
+    perfect: 1.5,
+    great: 1.25,
+    good: 1.0,
+    'off-center': 0.8,
+    dangerous: 0.6,
+  } as Record<string, number>,
 
-  // Colors — deep purple/blue, distinct from both Rage Smash and Slice Game
+  // Rendering — pulled back for taller cubic blocks
+  cameraFov: 65,
+  cameraPosition: [0, 5, 9] as [number, number, number],
+  cameraLookAt: [0, 3, 0] as [number, number, number],
+  cameraFollowSpeed: 2.5,
+
+  // Colors
   bgColor: 0x1a1a3e,
   ambientLightColor: 0xccccff,
   ambientLightIntensity: 0.5,
   directionalLightColor: 0xfff0dd,
   directionalLightIntensity: 0.8,
   directionalLightPosition: [4, 8, 5] as [number, number, number],
+
+  // Danger visual — tint when near collapse
+  dangerTintColor: 0xff4444,
+  dangerTintIntensity: 0.3,
 
   // Particles
   particleCount: 8,
@@ -71,7 +114,7 @@ export const CONFIG = {
   confettiColors: [0xa78bfa, 0xf472b6, 0xfbbf24, 0x34d399, 0x60a5fa, 0xfb923c] as number[],
   confettiComboThresholds: [5, 10, 15] as number[],
 
-  // Combo labels — stack-specific
+  // Combo labels
   comboLabels: [
     { threshold: 1, text: 'STACKED!' },
     { threshold: 2, text: 'STABLE!' },
@@ -95,7 +138,7 @@ export const CONFIG = {
   starterPackCoins: 5000,
   starterPackBoostDurationMs: 86400000,
   starterPackShowAfterSessions: 3,
-  starterPackBlockSetId: 'marble',
+  starterPackBlockSetId: 'ice',
 
   // Jackpot
   jackpotChance: 0.06,
@@ -114,7 +157,7 @@ export const CONFIG = {
   upgradeBaseCost: 100,
   upgradeCostExponent: 2.2,
   upgradeMaxLevel: 6,
-  upgradeStabilityBonus: 0.08,
+  upgradeStabilityBonus: 0.07,
   upgradePrecisionBonus: 0.07,
   upgradeMultiplierBonus: 0.07,
 

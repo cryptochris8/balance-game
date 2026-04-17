@@ -24,6 +24,11 @@ export class StackSystem {
 
     this.store.update({ isDropping: true, canDrop: false });
 
+    // Apply stability upgrade before drop
+    const stabilityLevel = this.store.state.stabilityLevel;
+    const stabilityMul = 1 + stabilityLevel * CONFIG.upgradeStabilityBonus;
+    this.blocks.setStabilityMul(stabilityMul);
+
     const result = this.blocks.dropPreview();
     if (!result) {
       this.store.update({ isDropping: false, canDrop: true });
@@ -33,16 +38,21 @@ export class StackSystem {
     const quality = this.getQuality(result.offsetX);
     const position = new THREE.Vector3(0, this.blocks.getTopY(), 0);
 
-    // Particles
-    this.particles.emitPlacement(position, quality);
+    // Good placements actively stabilize the tower
     if (quality === 'perfect') {
+      this.blocks.applyStabilize(CONFIG.perfectStabilizeAmount);
       this.particles.emitCoinBurst(position);
+    } else if (quality === 'great') {
+      this.blocks.applyStabilize(CONFIG.greatStabilizeAmount);
     }
+
+    // Particles based on quality
+    this.particles.emitPlacement(position, quality);
 
     // Audio
     this.audio.playPlacement(quality);
 
-    // Calculate reward
+    // Calculate reward with quality multipliers
     const coins = this.calculateReward(quality);
 
     // Update state
@@ -91,6 +101,10 @@ export class StackSystem {
     return false;
   }
 
+  isInDanger(): boolean {
+    return this.blocks.isInDanger();
+  }
+
   spawnNext(): void {
     this.blocks.createPreview();
     this.store.update({ canDrop: true });
@@ -122,8 +136,11 @@ export class StackSystem {
     const randomMul = 1 + (Math.random() - 0.5) * 2 * CONFIG.coinRandomRange;
     earned = Math.round(earned * randomMul);
 
+    // Quality multiplier — perfect earns 1.5x, dangerous earns 0.6x
+    const qualityMul = CONFIG.qualityRewardMultipliers[quality] ?? 1;
+    earned = Math.round(earned * qualityMul);
+
     if (quality === 'perfect') earned += CONFIG.perfectPlacementBonus;
-    else if (quality === 'great') earned += Math.round(CONFIG.perfectPlacementBonus * 0.5);
 
     const combo = this.store.state.combo;
     for (const cb of CONFIG.comboBonuses) {
